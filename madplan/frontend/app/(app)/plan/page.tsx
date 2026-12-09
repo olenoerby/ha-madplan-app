@@ -18,7 +18,7 @@ function inSentence(text: string, locale: string): string {
 }
 
 const MEAL_ORDER: MealType[] = ["breakfast", "lunch", "snack", "dinner", "drink"];
-type Mode = "full_week" | "workweek" | "days_ahead" | "range";
+type Mode = "full_week" | "today" | "workweek" | "days_ahead" | "range";
 
 export default function PlanPage() {
   const { t, locale } = useI18n();
@@ -288,7 +288,7 @@ function CreatePlan({ onClose, onCreated }: { onClose: () => void; onCreated: (p
           value={mode}
           label={t("plan.period")}
           onChange={setMode}
-          options={(["full_week", "workweek", "days_ahead", "range"] as Mode[]).map((value) => ({ value, label: t(`plan.mode.${value}` as TranslationKey) }))}
+          options={(["full_week", "today", "workweek", "days_ahead", "range"] as Mode[]).map((value) => ({ value, label: t(`plan.mode.${value}` as TranslationKey) }))}
         />
       </div>
       {mode === "days_ahead" && (

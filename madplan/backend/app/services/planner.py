@@ -51,7 +51,7 @@ _NOTABLE_CHANGE_SHARE = 0.05
 # Less than this of what a dish needs is a leftover, and no reason to choose the dish.
 _USEFUL_SHARE = 0.25
 
-MODES = ("days_ahead", "full_week", "workweek", "range")
+MODES = ("today", "days_ahead", "full_week", "workweek", "range")
 MAX_BUDGET_SWAPS = 12
 
 
@@ -64,6 +64,8 @@ def resolve_dates(
 ) -> list[date]:
     """Turns the chosen period into dates. "Week" means the next Monday unless a start is given."""
     today = today or local_today()
+    if mode == "today":
+        return [today]
     if mode == "days_ahead":
         first = start or today
         return [first + timedelta(days=i) for i in range(max(1, days_ahead))]

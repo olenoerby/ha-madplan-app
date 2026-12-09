@@ -85,7 +85,7 @@ class DayGuests(BaseModel):
 
 
 class PlanIn(BaseModel):
-    mode: Literal["days_ahead", "full_week", "workweek", "range"] = "full_week"
+    mode: Literal["today", "days_ahead", "full_week", "workweek", "range"] = "full_week"
     days_ahead: int = Field(default=7, ge=1, le=31)
     start: date | None = None
     end: date | None = None

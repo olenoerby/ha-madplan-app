@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- "New meal plan" has a period "Today", between "Whole week" and "Mon–Fri", for a plan of just
+  today.
+
 ## 1.0.10
 
 - The documentation links to the optional integration, olenoerby/ha-madplan-integration, and says how

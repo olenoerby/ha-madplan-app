@@ -55,6 +55,10 @@ def test_workweek_is_monday_to_friday():
     assert [d.weekday() for d in dates] == [0, 1, 2, 3, 4]
 
 
+def test_today_is_only_today():
+    assert resolve_dates("today", today=date(2026, 11, 3)) == [date(2026, 11, 3)]
+
+
 def test_x_days_ahead_starts_today():
     dates = resolve_dates("days_ahead", today=date(2026, 11, 3), days_ahead=3)
     assert dates == [date(2026, 11, 3), date(2026, 11, 4), date(2026, 11, 5)]
