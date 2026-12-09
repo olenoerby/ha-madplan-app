@@ -71,6 +71,9 @@ class HouseholdSettings(BaseModel):
     restock_snoozed: dict[str, str] = {}
     # Offers someone said are not that ingredient, as "ingredient|offer title".
     blocked_matches: list[str] = []
+    # Which of Mealie's shopping lists each meal type's ingredients go on, as meal type to list id.
+    # A meal type that is not here uses the app's own list (the mealie_shopping_list option).
+    mealie_lists: dict[MealType, str] = {}
 
 
 class FeatureToggles(BaseModel):

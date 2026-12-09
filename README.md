@@ -37,7 +37,7 @@ app's own admin page shows what is set, checks that it works and lists the AI ag
 |---|---|
 | Mealie address, Mealie API token | Connects Mealie. Both are needed. Without them, nothing about Mealie shows in the app |
 | Mealie address for links | The address people open Mealie on, if MadPlan reaches it on another one |
-| Shopping list in Mealie | The list MadPlan sends to and reads ticks from. Made if it is missing |
+| Shopping list in Mealie | The default list MadPlan sends to and reads ticks from. Made if it is missing. Each meal type can have a list of its own under Settings, Household |
 | Read from Mealie every (minutes) | How often changes in Mealie are taken over |
 | AI Task entity | Such as `ai_task.openai_ai_task`. Leave empty for no AI |
 | Default notify service | Such as `notify.mobile_app_my_phone`. Each person can choose their own phone in MadPlan's settings, and this is used for those who have not |
@@ -72,6 +72,12 @@ When Mealie is connected, nothing is sent to it until someone presses "Save and 
 After that, Mealie decides: a dish moved, changed or removed in Mealie's meal planner is moved,
 changed or removed in MadPlan, an entry added in Mealie shows up in MadPlan's plan, and what is
 ticked off on Mealie's shopping list is ticked off in MadPlan.
+
+Under Settings, Household, each meal type can go on a shopping list of its own in Mealie, such as
+dinner on "Aftensmad" and drinks on "Drinks". The lists are read from Mealie, and a new one can be
+made there from the same place. A meal type with no choice uses the default list. What has been sent
+is taken off the list it went on, even if the choice changes later, and a list deleted in Mealie
+falls back to the default list.
 
 ### The integration: entities for dashboards and automations
 
@@ -156,6 +162,7 @@ Nothing has yet been tried on a real Home Assistant installation.
 | Feature | Status | Tested |
 |---|---|---|
 | "Save and send to Mealie" sends recipe, calendar entry and shopping list, and nothing goes before | Works | Earlier, real. Test |
+| A Mealie shopping list per meal type, chosen from Mealie's lists, with new lists made from MadPlan | Works | Test against a fake Mealie |
 | A recipe missing in Mealie is imported from its page, and checked | Works | Earlier, real |
 | What MadPlan puts in Mealie has a note naming the person, such as "Oprettet af Ole via MadPlan", in their language | Works | Test. Mealie's planner shows the note on entries without a recipe, such as guests; on a dish with a recipe it shows only the recipe |
 | A recipe added to Mealie gets Mealie's own categories and tags for its meals ("Aftensmad", "Dinner", "Morgenmad", "Drinks" and so on), when they exist. None are made | Works | Test, and against a real Mealie in CI |

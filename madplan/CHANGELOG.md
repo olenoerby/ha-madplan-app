@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.13
+
+- Each meal type can go on a shopping list of its own in Mealie, such as dinner on "Aftensmad",
+  breakfast and lunch on "Indkøbsliste" and drinks on "Drinks". It is chosen under Settings,
+  Household, from the lists Mealie has, and a new list can be made in Mealie from there. When the
+  default list is missing in Mealie, it is offered to be made. A meal type with no choice uses the
+  default list, as before.
+- What has been sent is taken off the list it went on, even if the choice changes later. A list
+  deleted in Mealie falls back to the default list. Ticks are read from every chosen list.
+
 ## 1.0.12
 
 - "New meal plan" has a period "Today", between "Whole week" and "Mon–Fri", for a plan of just

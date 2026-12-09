@@ -211,6 +211,64 @@ def _refresh_distances(db, household) -> None:
             link.distance_km = road_distance_km(hs.lat, hs.lon, link.lat, link.lon)
 
 
+class MealieListIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+def _mealie_lists(client) -> list[dict]:
+    return [{"id": str(found["id"]), "name": found.get("name") or ""} for found in client.shopping_lists() if found.get("id")]
+
+
+@router.get("/household/mealie-lists")
+def household_mealie_lists(user: CurrentUser, db: Db) -> dict:
+    """Mealie's shopping lists, and which one each meal type's ingredients go on."""
+    from app.integrations.mealie import MealieError
+    from app.services.app_settings import mealie_client
+
+    household = household_of(db, user)
+    chosen = household_settings(household.settings).mealie_lists
+    default_name = ha.options().mealie_shopping_list
+    client = mealie_client(db, household.id)
+    if client is None:
+        return {"connected": False, "default_name": default_name, "lists": [], "chosen": chosen, "missing": []}
+    try:
+        with client:
+            lists = _mealie_lists(client)
+    except MealieError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "mealie_error") from exc
+    ids = {found["id"] for found in lists}
+    return {
+        "connected": True,
+        "default_name": default_name,
+        "default_exists": any(found["name"] == default_name for found in lists),
+        "lists": lists,
+        "chosen": chosen,
+        # Meal types whose list was deleted in Mealie. Their ingredients go on the default list.
+        "missing": [meal_type for meal_type, list_id in chosen.items() if list_id not in ids],
+    }
+
+
+@router.post("/household/mealie-lists", status_code=201)
+def create_mealie_list(payload: MealieListIn, user: ManagerUser, db: Db) -> dict:
+    """Makes a shopping list in Mealie. A list of that name already there is used instead."""
+    from app.integrations.mealie import MealieError
+    from app.services.app_settings import mealie_client
+
+    client = mealie_client(db, user.household_id)
+    if client is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "mealie_not_connected")
+    name = payload.name.strip()
+    try:
+        with client:
+            existing = next((found for found in _mealie_lists(client) if found["name"].casefold() == name.casefold()), None)
+            if existing:
+                return existing
+            created = client.create_shopping_list(name)
+    except MealieError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "mealie_error") from exc
+    return {"id": str(created["id"]), "name": created.get("name") or name}
+
+
 @router.get("/household/taste")
 def household_taste(user: CurrentUser, db: Db) -> dict:
     taste = learn_taste(db, user.household_id)

@@ -112,6 +112,9 @@ class FakeMealie:
         self.categories: list[dict] = []
         self.tags: list[dict] = []
         self.patched: list[tuple[str, dict]] = []
+        self.lists: list[dict] = [{"id": "L1", "name": "MadPlan"}]
+        # Which list each addition or removal went to, as (action, list id, recipe id).
+        self.on_list: list[tuple[str, str, str]] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         method, path = request.method, request.url.path
@@ -156,16 +159,27 @@ class FakeMealie:
         if path.startswith("/api/households/mealplans/"):
             entry_id = int(path.rsplit("/", 1)[-1])
             return httpx.Response(200, json={}) if self.entries.pop(entry_id, None) else httpx.Response(404, json={})
+        if path == "/api/households/shopping/lists" and method == "POST":
+            made = {"id": f"L{len(self.lists) + 1}", "name": body["name"]}
+            self.lists.append(made)
+            return httpx.Response(201, json=made)
         if path == "/api/households/shopping/lists":
-            return httpx.Response(200, json={"items": [{"id": "L1", "name": "MadPlan"}]})
+            return httpx.Response(200, json={"items": self.lists})
+        list_id = path.split("/")[5] if path.startswith("/api/households/shopping/lists/") else None
+        if list_id and list_id not in {found["id"] for found in self.lists}:
+            return httpx.Response(404, json={"detail": "not found"})
         if path.endswith("/delete"):
             self.listed.append(("remove", path.split("/")[-2], body["recipeDecrementQuantity"]))
+            self.on_list.append(("remove", list_id, path.split("/")[-2]))
             return httpx.Response(200, json={})
         if path.endswith("/recipe"):
             if self.fail_list:
                 return httpx.Response(500, text="boom")
             self.listed.append(("add", body[0]["recipeId"], body[0]["recipeIncrementQuantity"]))
+            self.on_list.append(("add", list_id, body[0]["recipeId"]))
             return httpx.Response(200, json={})
+        if list_id:
+            return httpx.Response(200, json={"id": list_id, "listItems": []})
         raise AssertionError(f"unexpected call: {method} {path}")
 
     @staticmethod
@@ -1570,3 +1584,75 @@ def test_a_dish_put_on_a_day_by_hand_names_that_person(db):
     assert _person_behind(db, meal).username == "mor"
     assert _person_behind(db, PlannedMeal(mealie_sent={"sent_by": admin.id})).username == "admin"
     assert _person_behind(db, PlannedMeal()) is None
+
+
+# Mealie shopping lists per meal type
+
+
+def test_mealie_lists_are_listed_with_the_choices(admin_client, db, mealie):
+    mealie.lists.append({"id": "L2", "name": "Aftensmad"})
+    set_household(db, mealie_lists={"dinner": "L2", "drink": "gone"})
+    answer = admin_client.get("/api/v1/household/mealie-lists").json()
+    assert answer["connected"] is True and answer["default_name"] == "MadPlan" and answer["default_exists"] is True
+    assert answer["lists"] == [{"id": "L1", "name": "MadPlan"}, {"id": "L2", "name": "Aftensmad"}]
+    assert answer["chosen"] == {"dinner": "L2", "drink": "gone"}
+    assert answer["missing"] == ["drink"]
+
+
+def test_a_new_mealie_list_is_made_once(admin_client, db, mealie):
+    made = admin_client.post("/api/v1/household/mealie-lists", json={"name": "Drinks"})
+    assert made.status_code == 201 and made.json() == {"id": "L2", "name": "Drinks"}
+    again = admin_client.post("/api/v1/household/mealie-lists", json={"name": "drinks"})
+    assert again.json()["id"] == "L2"
+    assert [found["name"] for found in mealie.lists] == ["MadPlan", "Drinks"]
+
+
+def test_only_a_manager_makes_mealie_lists(admin_client, db, mealie):
+    make_user(db, "gaest", role="guest")
+    assert login_as("gaest").post("/api/v1/household/mealie-lists", json={"name": "Drinks"}).status_code == 403
+
+
+def test_without_mealie_there_are_no_lists(admin_client):
+    assert admin_client.get("/api/v1/household/mealie-lists").json()["connected"] is False
+    assert admin_client.post("/api/v1/household/mealie-lists", json={"name": "Drinks"}).status_code == 409
+
+
+def test_a_meal_goes_on_the_list_chosen_for_its_meal_type_and_comes_off_it(admin_client, db, mealie):
+    only_real_recipes(db)
+    web_recipe(db)
+    mealie.imports[URL] = good_remote()
+    mealie.lists.append({"id": "L2", "name": "Aftensmad"})
+    set_household(db, mealie_lists={"dinner": "L2"})
+    plan = planned_and_accepted(admin_client, db)
+    send(admin_client, plan["id"])
+    run_worker(db)
+    assert mealie.on_list == [("add", "L2", "id-kylling-i-karry")]
+    # Choosing another list later does not strand what is already on this one.
+    set_household(db, mealie_lists={})
+    admin_client.post(f"/api/v1/meals/{plan['meals'][0]['id']}/vote", json={"vote": "no"})
+    send(admin_client, plan["id"])
+    run_worker(db)
+    assert mealie.on_list[-1] == ("remove", "L2", "id-kylling-i-karry")
+
+
+def test_a_meal_type_with_no_choice_uses_the_default_list(admin_client, db, mealie):
+    only_real_recipes(db)
+    web_recipe(db)
+    mealie.imports[URL] = good_remote()
+    mealie.lists.append({"id": "L2", "name": "Morgenmad"})
+    set_household(db, mealie_lists={"breakfast": "L2"})
+    plan = planned_and_accepted(admin_client, db)
+    send(admin_client, plan["id"])
+    run_worker(db)
+    assert mealie.on_list == [("add", "L1", "id-kylling-i-karry")]
+
+
+def test_a_list_deleted_in_mealie_falls_back_to_the_default(admin_client, db, mealie):
+    only_real_recipes(db)
+    web_recipe(db)
+    mealie.imports[URL] = good_remote()
+    set_household(db, mealie_lists={"dinner": "deleted"})
+    plan = planned_and_accepted(admin_client, db)
+    send(admin_client, plan["id"])
+    assert run_worker(db)["synced"] == 1
+    assert mealie.on_list == [("add", "L1", "id-kylling-i-karry")]

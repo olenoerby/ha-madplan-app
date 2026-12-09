@@ -10,7 +10,7 @@ configuration:
     description: Laves i Mealie under din profil, API-tokens. Mealie bruges kun, når både adresse og token er sat.
   mealie_shopping_list:
     name: Indkøbsliste i Mealie
-    description: Den liste, MadPlan sender til og læser afkrydsninger tilbage fra.
+    description: Den liste, MadPlan sender til og læser afkrydsninger tilbage fra. Hvert måltid kan få sin egen liste under Indstillinger, Husstand i appen.
   mealie_sync_minutes:
     name: Læs fra Mealie hvert (minutter)
     description: Mealie har det sidste ord. Ændringer i dens madplan og indkøbsliste hentes så ofte.
