@@ -268,9 +268,29 @@ def _take_entry_out(meal: PlannedMeal, client: MealieClient, list_id: str | None
     recipe_id = sent.get("mealie_recipe_id") if meal.mealie_sent else (meal.recipe.mealie_id if meal.recipe else None)
     scale = sent.get("scale") if meal.mealie_sent else _scale(meal, settings)
     if recipe_id and (sent.get("listed") or not meal.mealie_sent):
-        target_list = list_id or client.ensure_shopping_list(ha.options().mealie_shopping_list)
+        # The list it was put on, even if the household has chosen another list since.
+        target_list = sent.get("list_id") or _default_list(client, list_id)
         _ignore_gone(lambda: client.remove_recipe_from_list(target_list, recipe_id, scale or 1.0))
     meal.mealie_entry_id = None
+
+
+def _default_list(client: MealieClient, list_id: str | None) -> str:
+    return list_id or client.ensure_shopping_list(ha.options().mealie_shopping_list)
+
+
+def _add_to_list(client: MealieClient, meal_type: str, list_id: str | None, settings: HouseholdSettings, add: Callable[[str], object]) -> str:
+    """Adds to the meal type's list, or to the default list when the chosen one is gone from Mealie."""
+    chosen = settings.mealie_lists.get(meal_type)
+    target = chosen or _default_list(client, list_id)
+    try:
+        add(target)
+    except MealieError:
+        if not chosen or any(found.get("id") == chosen for found in client.shopping_lists()):
+            raise
+        log.info("Mealie shopping list %s for %s is gone, using the default list", chosen, meal_type)
+        target = _default_list(client, list_id)
+        add(target)
+    return target
 
 
 def _recipe_for(db: Session, client: MealieClient, meal: PlannedMeal, household_id: int) -> tuple[Recipe, dict] | None:
@@ -344,9 +364,11 @@ def sync_meal(db: Session, meal: PlannedMeal, client: MealieClient, list_id: str
         record(recipe_id=meal.recipe_id, scale=scale, mealie_recipe_id=recipe.mealie_id if recipe else None, date=meal.date.isoformat())
 
     if recipe and not sent.get("listed"):
-        target_list = list_id or client.ensure_shopping_list(ha.options().mealie_shopping_list)
-        client.add_recipe_to_list(target_list, recipe.mealie_id, scale or 1.0, _missing_ingredients_only(db, found[1], plan.household_id, scale or 1.0))
-        record(listed=True)
+        wanted = _missing_ingredients_only(db, found[1], plan.household_id, scale or 1.0)
+        target_list = _add_to_list(
+            client, meal.meal_type, list_id, settings, lambda target: client.add_recipe_to_list(target, recipe.mealie_id, scale or 1.0, wanted)
+        )
+        record(listed=True, list_id=target_list)
 
     # An entry of its own, as Mealie's planner shows only the recipe on an entry with a recipe.
     note = guest_note(meal, settings, user.locale if user else "da")

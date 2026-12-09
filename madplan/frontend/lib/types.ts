@@ -66,6 +66,24 @@ export interface HouseholdSettings {
   estimate_expiry: boolean;
   restock_snoozed: Record<string, string>;
   blocked_matches: string[];
+  /** Which of Mealie's shopping lists each meal type's ingredients go on, by list id. */
+  mealie_lists: Partial<Record<MealType, string>>;
+}
+
+export interface MealieList {
+  id: string;
+  name: string;
+}
+
+export interface MealieLists {
+  connected: boolean;
+  /** The list a meal type with no choice uses, from the app's configuration. */
+  default_name: string;
+  default_exists?: boolean;
+  lists: MealieList[];
+  chosen: Partial<Record<MealType, string>>;
+  /** Meal types whose chosen list has been deleted in Mealie. */
+  missing: MealType[];
 }
 
 export type LoginProvider = "google" | "microsoft";

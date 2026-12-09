@@ -6,7 +6,7 @@ import { api, BASE } from "@/lib/api";
 import { dateTime, number } from "@/lib/format";
 import { useAction, useApi, useMe, useSession, useToast } from "@/lib/hooks";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
-import { type DietMode, type FeatureToggles, type HouseholdSettings, type MealType, type StoreRow, type UserSettings } from "@/lib/types";
+import { type DietMode, type FeatureToggles, type HouseholdSettings, type MealieList, type MealieLists, type MealType, type StoreRow, type UserSettings } from "@/lib/types";
 
 type Tab = "profile" | "food" | "features" | "stores" | "household" | "tokens";
 const TABS: Tab[] = ["profile", "food", "features", "stores", "household", "tokens"];
@@ -336,6 +336,7 @@ function StoresTab() {
 function HouseholdTab() {
   const { t } = useI18n();
   const { show } = useToast();
+  const me = useMe();
   const { data, setData } = useApi<{ name: string; settings: HouseholdSettings; can_edit: boolean; members: { id: number; display_name: string; role: string }[] }>("/household");
   const { run, busy } = useAction();
   const [saved, setSaved] = useState(false);
@@ -482,8 +483,104 @@ function HouseholdTab() {
           </a>
         </p>
       </Card>
+      {me.setup.mealie && <MealieListsCard chosen={s.mealie_lists ?? {}} onChange={(mealie_lists) => set({ mealie_lists })} />}
       {can && <SaveBar busy={busy} saved={saved} onSave={() => void save()} />}
     </fieldset>
+  );
+}
+
+const NEW_LIST = "__new__";
+
+/** Which of Mealie's shopping lists each meal type's ingredients go on. */
+function MealieListsCard({ chosen, onChange }: { chosen: Partial<Record<MealType, string>>; onChange: (value: Partial<Record<MealType, string>>) => void }) {
+  const { t } = useI18n();
+  const { data, setData, error } = useApi<MealieLists>("/household/mealie-lists");
+  const { run, busy } = useAction();
+  // The meal type someone is making a new list for, and the name it will get.
+  const [creating, setCreating] = useState<{ meal: MealType | null; name: string } | null>(null);
+
+  if (error) return <Card title={t("settings.mealieLists.title")}><Notice kind="warning">{t("error.mealie_error")}</Notice></Card>;
+  if (!data) return <Loading />;
+  if (!data.connected) return <Card title={t("settings.mealieLists.title")}><Notice>{t("error.mealie_not_connected")}</Notice></Card>;
+  const lists = data.lists;
+  const choose = (meal: MealType, listId: string) => {
+    const next = { ...chosen };
+    if (listId) next[meal] = listId;
+    else delete next[meal];
+    onChange(next);
+  };
+  const create = (meal: MealType | null, name: string) =>
+    run(async () => {
+      const made = await api<MealieList>("/household/mealie-lists", { body: { name } });
+      const known = lists.some((found) => found.id === made.id);
+      setData({ ...data, lists: known ? lists : [...lists, made], default_exists: data.default_exists || made.name === data.default_name });
+      if (meal) choose(meal, made.id);
+      setCreating(null);
+    });
+
+  return (
+    <Card title={t("settings.mealieLists.title")}>
+      <p className="small muted">{t("settings.mealieLists.intro", { name: data.default_name })}</p>
+      {!data.default_exists && (
+        <Notice kind="warning">
+          {t("settings.mealieLists.noDefault", { name: data.default_name })}{" "}
+          <Button size="sm" disabled={busy} onClick={() => void create(null, data.default_name)}>
+            {t("settings.mealieLists.createDefault", { name: data.default_name })}
+          </Button>
+        </Notice>
+      )}
+      <div className="form-grid">
+        {MEALS.map((meal) => {
+          const mealName = t(`meal.${meal}` as TranslationKey);
+          const value = chosen[meal] ?? "";
+          const gone = value !== "" && !lists.some((found) => found.id === value);
+          // A list named after the meal type is the obvious one to offer to make.
+          const hasOwn = lists.some((found) => found.name.toLowerCase() === mealName.toLowerCase());
+          return (
+            <div key={meal} className="stack-sm">
+              <Field label={mealName} hint={gone ? t("settings.mealieLists.gone", { name: data.default_name }) : undefined}>
+                <select
+                  value={creating?.meal === meal ? NEW_LIST : gone ? "" : value}
+                  onChange={(e) => {
+                    if (e.target.value === NEW_LIST) setCreating({ meal, name: hasOwn ? "" : mealName });
+                    else {
+                      if (creating?.meal === meal) setCreating(null);
+                      choose(meal, e.target.value);
+                    }
+                  }}
+                >
+                  <option value="">{t("settings.mealieLists.default", { name: data.default_name })}</option>
+                  {lists.map((found) => (
+                    <option key={found.id} value={found.id}>
+                      {found.name}
+                    </option>
+                  ))}
+                  <option value={NEW_LIST}>{hasOwn ? t("settings.mealieLists.new") : t("settings.mealieLists.newNamed", { name: mealName })}</option>
+                </select>
+              </Field>
+              {creating?.meal === meal && (
+                <div className="row" style={{ gap: 8 }}>
+                  <input
+                    aria-label={t("settings.mealieLists.name")}
+                    placeholder={t("settings.mealieLists.name")}
+                    value={creating.name}
+                    maxLength={80}
+                    onChange={(e) => setCreating({ meal, name: e.target.value })}
+                  />
+                  <Button size="sm" variant="primary" disabled={busy || !creating.name.trim()} onClick={() => void create(meal, creating.name.trim())}>
+                    {t("settings.mealieLists.create")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setCreating(null)}>
+                    {t("common.cancel")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="small muted">{t("settings.mealieLists.note")}</p>
+    </Card>
   );
 }
 

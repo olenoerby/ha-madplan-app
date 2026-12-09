@@ -10,7 +10,7 @@ configuration:
     description: Made in Mealie under your profile, API tokens. Mealie is only used when both its address and token are set.
   mealie_shopping_list:
     name: Shopping list in Mealie
-    description: The list MadPlan sends to, and reads ticks back from.
+    description: The list MadPlan sends to, and reads ticks back from. Each meal type can have a list of its own under Settings, Household in the app.
   mealie_sync_minutes:
     name: Read from Mealie every (minutes)
     description: Mealie has the last word. Changes to its meal planner and shopping list are taken this often.

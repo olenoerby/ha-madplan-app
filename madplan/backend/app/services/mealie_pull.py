@@ -22,11 +22,12 @@ from sqlalchemy.orm import Session
 from app.core import ha
 from app.core.db import local_today
 from app.integrations.mealie import MealieClient, MealieError
-from app.models import MealPlan, PlannedMeal, Recipe, ShoppingList
+from app.models import Household, MealPlan, PlannedMeal, Recipe, ShoppingList
 from app.services.mealie_sync import is_marked
 from app.services.shopping import build_shopping_list
 from app.services.text import normalize, text_matches
 from app.services.voting import change_status
+from app.settings_schema import household_settings
 
 log = logging.getLogger(__name__)
 
@@ -177,9 +178,16 @@ def _item_name(item: dict) -> str:
     return str(food.get("name") or item.get("note") or item.get("display") or "")
 
 
-def pull_ticks(db: Session, household_id: int, client: MealieClient, list_id: str) -> int:
-    """What is ticked off on Mealie's list is ticked off here, and the other way round."""
-    remote = client.get_shopping_list(list_id).get("listItems") or []
+def pull_ticks(db: Session, household_id: int, client: MealieClient, list_ids: str | list[str]) -> int:
+    """What is ticked off on Mealie's lists is ticked off here, and the other way round."""
+    remote = []
+    for list_id in [list_ids] if isinstance(list_ids, str) else list_ids:
+        try:
+            remote += client.get_shopping_list(list_id).get("listItems") or []
+        except MealieError as exc:
+            # A list chosen for a meal type may have been deleted in Mealie since.
+            if exc.status_code != 404:
+                raise
     status = {}
     for item in remote:
         name = normalize(_item_name(item))
@@ -208,8 +216,11 @@ def pull_ticks(db: Session, household_id: int, client: MealieClient, list_id: st
 def pull_from_mealie(db: Session, household_id: int, client: MealieClient, list_id: str | None = None) -> dict:
     result = pull_plan(db, household_id, client)
     try:
-        target = list_id or next((s["id"] for s in client.shopping_lists() if s.get("name") == ha.options().mealie_shopping_list), None)
-        result["ticked"] = pull_ticks(db, household_id, client, target) if target else 0
+        default = list_id or next((s["id"] for s in client.shopping_lists() if s.get("name") == ha.options().mealie_shopping_list), None)
+        household = db.get(Household, household_id)
+        chosen = household_settings(household.settings).mealie_lists.values() if household else []
+        targets = list(dict.fromkeys([t for t in (default, *chosen) if t]))
+        result["ticked"] = pull_ticks(db, household_id, client, targets) if targets else 0
     except MealieError as exc:
         log.info("could not read Mealie's shopping list: %s", exc)
         result["ticked"] = 0
